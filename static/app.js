@@ -8,6 +8,12 @@ function formatTime(seconds) {
   const s = Math.floor(seconds % 60).toString().padStart(2, "0");
   return `${m}:${s}`;
 }
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a"); link.href = url; link.download = filename;
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 function setFile(file) {
   if (!file) return;
   selectedFile = file;
@@ -135,7 +141,9 @@ async function startRecording() {
     recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     recorder.onstop = () => {
       const blob = new Blob(chunks, { type: "video/webm" });
-      setFile(new File([blob], `AutoRec_${new Date().toISOString().replace(/[:.]/g, "-")}.webm`, { type: "video/webm" }));
+      const originalName = `AutoRec_originale_${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+      setFile(new File([blob], originalName, { type: "video/webm" }));
+      downloadBlob(blob, originalName);
       cleanupRecording();
       $("recordTitle").textContent = "Registrazione completata";
       $("recordHint").textContent = "Il video con webcam è pronto per l'editing";
@@ -171,6 +179,8 @@ $("editBtn").addEventListener("click", async () => {
   form.append("speed", $("speed").value);
   form.append("effect", $("effect").value);
   form.append("subtitles", $("subtitles").value);
+  form.append("auto_subtitles", $("autoSubtitles").checked ? "true" : "false");
+  form.append("max_duration", $("maxDuration").value || "0");
   $("editBtn").disabled = true;
   $("progressWrap").hidden = false;
   $("result").hidden = true;
@@ -183,13 +193,8 @@ $("editBtn").addEventListener("click", async () => {
       throw new Error(data.detail || "Errore durante l'elaborazione.");
     }
     const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url; link.download = "AutoRec_editato.mp4";
-    $("result").innerHTML = '✓ Video pronto. <a href="#">Scarica MP4</a>';
-    $("result").querySelector("a").addEventListener("click", e => {
-      e.preventDefault(); link.click();
-    });
+    downloadBlob(blob, "AutoRec_editato.mp4");
+    $("result").textContent = "✓ Video finale scaricato automaticamente sul PC. Se il browser lo richiede, autorizza il download.";
     $("result").hidden = false;
     $("progressText").textContent = "Montaggio completato.";
   } catch (err) {

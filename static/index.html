@@ -95,11 +95,18 @@
             </label>
           </div>
           <div class="subtitle-help">
-            <strong>Sottotitoli a tempo</strong>
-            <p>Inserisci una riga per ogni sottotitolo. AutoRec li sincronizza usando i tempi che scrivi.</p>
-            <textarea id="subtitles" rows="4" placeholder="00:00:02,000 --> 00:00:05,000 | Ciao a tutti!&#10;00:00:05,000 --> 00:00:08,000 | Benvenuti su AutoRec."></textarea>
-            <small>Formato: <code>HH:MM:SS,mmm --&gt; HH:MM:SS,mmm | testo</code>. Lascia vuoto se non vuoi sottotitoli.</small>
+            <strong>Sottotitoli automatici</strong>
+            <p>Attiva l'opzione e AutoRec riconoscerà il parlato e creerà i sottotitoli sincronizzati per tutto il video. La lingua viene rilevata automaticamente.</p>
+            <label class="check-row"><input type="checkbox" id="autoSubtitles"> Genera automaticamente i sottotitoli dal parlato</label>
+            <details><summary>Inserisci sottotitoli manualmente (facoltativo)</summary>
+              <textarea id="subtitles" rows="3" placeholder="Scrivi qui eventuali sottotitoli manuali, uno per riga."></textarea>
+              <small>Se attivi i sottotitoli automatici, questa casella viene ignorata.</small>
+            </details>
           </div>
+          <label class="wide">Durata massima del video finale
+            <select id="maxDuration"><option value="0">Nessun limite</option><option value="60">1 minuto</option><option value="180">3 minuti</option><option value="300">5 minuti</option><option value="600">10 minuti</option><option value="900">15 minuti</option><option value="1200">20 minuti</option><option value="1800">30 minuti</option></select>
+            <small>Se il montaggio supera il limite scelto, AutoRec accorcia la parte finale.</small>
+          </label>
           <button class="button button-primary full" id="editBtn" disabled>✦ Applica modifiche ed esporta MP4</button>
           <div class="progress-wrap" id="progressWrap" hidden><div class="progress-bar"><span></span></div><small id="progressText">Elaborazione in corso…</small></div>
           <div class="result" id="result" hidden></div>

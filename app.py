@@ -148,6 +148,32 @@ def make_srt(raw: str, path: Path):
     return True
 
 
+def auto_transcribe_to_srt(video_path: Path, srt_path: Path):
+    """Genera sottotitoli sincronizzati usando faster-whisper."""
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        raise RuntimeError("Modulo faster-whisper non installato: verifica requirements.txt e il deploy.")
+    try:
+        model = WhisperModel("tiny", device="cpu", compute_type="int8")
+        segments, _info = model.transcribe(str(video_path), vad_filter=True, beam_size=3)
+        count = 0
+        with srt_path.open("w", encoding="utf-8-sig", newline="\n") as f:
+            for segment in segments:
+                caption = (segment.text or "").strip()
+                if not caption: continue
+                count += 1
+                def stamp(seconds):
+                    ms = int(round(max(0, seconds) * 1000))
+                    hh, ms = divmod(ms, 3600000); mm, ms = divmod(ms, 60000); ss, ms = divmod(ms, 1000)
+                    return f"{hh:02}:{mm:02}:{ss:02},{ms:03}"
+                f.write(f"{count}\n{stamp(segment.start)} --> {stamp(segment.end)}\n{caption}\n\n")
+        if not count: raise RuntimeError("Non è stato rilevato parlato nel video.")
+        return True
+    except RuntimeError: raise
+    except Exception as exc: raise RuntimeError(f"Errore nella generazione dei sottotitoli: {exc}")
+
+
 def ffmpeg_escape_path(path: Path) -> str:
     # FFmpeg filter syntax needs escaping for drive/colon, quotes and backslashes.
     value = str(path.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
@@ -195,6 +221,8 @@ async def api_edit(
     speed: int = Form(8),
     effect: str = Form("none"),
     subtitles: str = Form(""),
+    auto_subtitles: bool = Form(False),
+    max_duration: int = Form(0),
 ):
     require_ffmpeg()
     if mode not in {"cut", "speed", "none"} or speed not in {4, 8, 16}:
@@ -203,6 +231,8 @@ async def api_edit(
         raise HTTPException(400, "Soglia o durata della pausa non valide.")
     if effect not in {"none", "vivid", "bw", "vintage", "cinema", "sharp"}:
         raise HTTPException(400, "Effetto video non valido.")
+    if max_duration not in {0, 60, 180, 300, 600, 900, 1200, 1800}:
+        raise HTTPException(400, "Durata massima non valida.")
 
     job_id = uuid.uuid4().hex
     source = WORK / f"{job_id}_source.webm"
@@ -222,7 +252,15 @@ async def api_edit(
                 edited = original
             else:
                 original, edited = silence_edit(source, stage, mode, threshold, min_silence, speed)
-            has_subtitles = make_srt(subtitles, srt) if subtitles.strip() else False
+            if auto_subtitles:
+                has_subtitles = auto_transcribe_to_srt(stage, srt)
+            else:
+                has_subtitles = make_srt(subtitles, srt) if subtitles.strip() else False
+            if max_duration > 0 and duration(stage) > max_duration:
+                limited = WORK / f"{job_id}_limited.mp4"
+                r = run(["ffmpeg", "-y", "-hide_banner", "-i", str(stage), "-t", str(max_duration), "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart", str(limited)])
+                if r.returncode != 0: raise RuntimeError(r.stderr[-1200:] or "Impossibile applicare la durata massima.")
+                stage.unlink(); limited.replace(stage)
             apply_look_and_subtitles(stage, output, effect, srt if has_subtitles else None)
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(422, str(exc))
@@ -232,7 +270,7 @@ async def api_edit(
                      "X-Edited-Duration": str(round(edited, 2))}
         )
     finally:
-        for path in (source, stage, srt):
+        for path in (source, stage, srt, WORK / f"{job_id}_limited.mp4"):
             if path.exists():
                 path.unlink()
 
