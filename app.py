@@ -19,13 +19,15 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
 def run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                          errors="ignore", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8",
+        errors="ignore", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    )
 
 
 def require_ffmpeg():
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        raise HTTPException(500, "FFmpeg/FFprobe non trovati. Installa FFmpeg e aggiungilo al PATH.")
+        raise HTTPException(500, "FFmpeg/FFprobe non trovati nel server.")
 
 
 def duration(path: Path) -> float:
@@ -71,14 +73,19 @@ def atempo_chain(speed):
     return ",".join(filters)
 
 
-def edit_video(src: Path, dst: Path, mode: str, db: float, min_silence: float, speed: int):
+def silence_edit(src: Path, dst: Path, mode: str, db: float, min_silence: float, speed: int):
     dur = duration(src)
     silences = find_silences(src, db, min_silence, dur)
+    if not silences:
+        shutil.copyfile(src, dst)
+        return dur, dur
+
     segments = build_segments(dur, silences)
     if mode == "cut":
         segments = [seg for seg in segments if not seg[2]]
-    if not silences or not segments:
-        raise RuntimeError("Non ho trovato tempi morti. Prova una soglia più alta, ad esempio -25 dB.")
+    if not segments:
+        shutil.copyfile(src, dst)
+        return dur, dur
 
     filters, labels = [], ""
     for i, (start, end, dead) in enumerate(segments):
@@ -105,13 +112,73 @@ def edit_video(src: Path, dst: Path, mode: str, db: float, min_silence: float, s
                  "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                  "-movflags", "+faststart", str(dst)])
         if r.returncode != 0:
-            raise RuntimeError(r.stderr[-1200:] or "Errore durante l'esportazione.")
+            raise RuntimeError(r.stderr[-1600:] or "Errore durante il taglio dei silenzi.")
     finally:
         if script_path and os.path.exists(script_path):
             os.remove(script_path)
     output_duration = sum((b - a) / (speed if dead and mode == "speed" else 1)
                           for a, b, dead in segments)
     return dur, output_duration
+
+
+def make_srt(raw: str, path: Path):
+    """Formato per riga: HH:MM:SS,mmm --> HH:MM:SS,mmm | testo sottotitolo."""
+    entries = []
+    for line_no, line in enumerate(raw.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        match = re.match(
+            r"^(\d{2}:\d{2}:\d{2}[,.]\d{1,3})\s*-->\s*"
+            r"(\d{2}:\d{2}:\d{2}[,.]\d{1,3})\s*\|\s*(.+)$", line
+        )
+        if not match:
+            raise ValueError(
+                f"Riga sottotitoli {line_no} non valida. Usa: "
+                "00:00:02,000 --> 00:00:05,000 | Testo"
+            )
+        start, end, caption = match.groups()
+        start, end = start.replace(".", ","), end.replace(".", ",")
+        entries.append((start, end, caption))
+    if not entries:
+        return False
+    with path.open("w", encoding="utf-8-sig", newline="\n") as f:
+        for i, (start, end, caption) in enumerate(entries, 1):
+            f.write(f"{i}\n{start} --> {end}\n{caption}\n\n")
+    return True
+
+
+def ffmpeg_escape_path(path: Path) -> str:
+    # FFmpeg filter syntax needs escaping for drive/colon, quotes and backslashes.
+    value = str(path.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    return value.replace(",", "\\,")
+
+
+def apply_look_and_subtitles(src: Path, dst: Path, effect: str, srt_path: Path | None):
+    looks = {
+        "none": "",
+        "vivid": "eq=saturation=1.35:contrast=1.06",
+        "bw": "hue=s=0",
+        "vintage": "eq=saturation=0.78:contrast=1.08:brightness=0.02,colorbalance=rs=0.06:gs=0.02:bs=-0.04",
+        "cinema": "eq=contrast=1.12:saturation=1.12:brightness=-0.02",
+        "sharp": "unsharp=5:5:0.7:3:3:0.0",
+    }
+    filters = []
+    if effect not in looks:
+        raise ValueError("Effetto video non valido.")
+    if looks[effect]:
+        filters.append(looks[effect])
+    if srt_path:
+        filters.append(f"subtitles='{ffmpeg_escape_path(srt_path)}'")
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-i", str(src)]
+    if filters:
+        cmd += ["-vf", ",".join(filters)]
+    cmd += ["-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264",
+            "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
+    r = run(cmd)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr[-1800:] or "Errore durante effetti/sottotitoli.")
 
 
 @app.get("/")
@@ -126,16 +193,22 @@ async def api_edit(
     threshold: float = Form(-30),
     min_silence: float = Form(0.8),
     speed: int = Form(8),
+    effect: str = Form("none"),
+    subtitles: str = Form(""),
 ):
     require_ffmpeg()
-    if mode not in {"cut", "speed"} or speed not in {4, 8, 16}:
-        raise HTTPException(400, "Impostazioni non valide.")
-    if not -50 <= threshold <= -15 or not 0.3 <= min_silence <= 3:
+    if mode not in {"cut", "speed", "none"} or speed not in {4, 8, 16}:
+        raise HTTPException(400, "Impostazioni di montaggio non valide.")
+    if mode != "none" and (not -50 <= threshold <= -15 or not 0.3 <= min_silence <= 3):
         raise HTTPException(400, "Soglia o durata della pausa non valide.")
+    if effect not in {"none", "vivid", "bw", "vintage", "cinema", "sharp"}:
+        raise HTTPException(400, "Effetto video non valido.")
 
     job_id = uuid.uuid4().hex
     source = WORK / f"{job_id}_source.webm"
-    output = WORK / f"{job_id}_editato.mp4"
+    stage = WORK / f"{job_id}_stage.mp4"
+    output = WORK / f"{job_id}_AutoRec.mp4"
+    srt = WORK / f"{job_id}_captions.srt"
     try:
         with source.open("wb") as out:
             while chunk := await video.read(1024 * 1024):
@@ -143,19 +216,25 @@ async def api_edit(
         if source.stat().st_size == 0:
             raise HTTPException(400, "Il file video è vuoto.")
         try:
-            original, edited = edit_video(source, output, mode, threshold, min_silence, speed)
-        except RuntimeError as exc:
+            if mode == "none":
+                original = duration(source)
+                shutil.copyfile(source, stage)
+                edited = original
+            else:
+                original, edited = silence_edit(source, stage, mode, threshold, min_silence, speed)
+            has_subtitles = make_srt(subtitles, srt) if subtitles.strip() else False
+            apply_look_and_subtitles(stage, output, effect, srt if has_subtitles else None)
+        except (RuntimeError, ValueError) as exc:
             raise HTTPException(422, str(exc))
         return FileResponse(
             output, media_type="video/mp4", filename="AutoRec_editato.mp4",
-            background=None,
             headers={"X-Original-Duration": str(round(original, 2)),
                      "X-Edited-Duration": str(round(edited, 2))}
         )
     finally:
-        # Il file di output viene mantenuto per consentire il download della risposta.
-        if source.exists():
-            source.unlink()
+        for path in (source, stage, srt):
+            if path.exists():
+                path.unlink()
 
 
 if __name__ == "__main__":
