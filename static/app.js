@@ -20,6 +20,7 @@ function setFile(file) {
   $("fileName").textContent = file.name;
   $("fileInfo").textContent = `${(file.size / 1024 / 1024).toFixed(1)} MB · pronto per l'editing`;
   $("editBtn").disabled = false;
+  $("thumbnailBtn").disabled = false;
 }
 $("chooseBtn").addEventListener("click", () => $("videoFile").click());
 $("videoFile").addEventListener("change", e => setFile(e.target.files[0]));
@@ -202,5 +203,39 @@ $("editBtn").addEventListener("click", async () => {
     $("progressText").style.color = "#ff9c9c";
   } finally {
     $("editBtn").disabled = false;
+  }
+});
+
+
+let thumbnailObjectUrl = null;
+$("thumbnailBtn").addEventListener("click", async () => {
+  if (!selectedFile) return;
+  const form = new FormData();
+  form.append("video", selectedFile);
+  form.append("instructions", $("thumbnailInstructions").value);
+  const button = $("thumbnailBtn");
+  button.disabled = true;
+  $("thumbnailStatus").hidden = false;
+  $("thumbnailStatus").textContent = "Analisi dei fotogrammi e creazione della miniatura in corso…";
+  $("thumbnailStatus").classList.remove("error");
+  $("thumbnailPreview").hidden = true;
+  try {
+    const response = await fetch("/api/thumbnail", { method: "POST", body: form });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || "Errore durante la creazione della miniatura.");
+    }
+    const blob = await response.blob();
+    if (thumbnailObjectUrl) URL.revokeObjectURL(thumbnailObjectUrl);
+    thumbnailObjectUrl = URL.createObjectURL(blob);
+    $("thumbnailImage").src = thumbnailObjectUrl;
+    $("thumbnailDownload").href = thumbnailObjectUrl;
+    $("thumbnailPreview").hidden = false;
+    $("thumbnailStatus").textContent = "Miniatura pronta! Controlla l'anteprima e scarica il JPG.";
+  } catch (err) {
+    $("thumbnailStatus").textContent = err.message;
+    $("thumbnailStatus").classList.add("error");
+  } finally {
+    button.disabled = false;
   }
 });

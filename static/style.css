@@ -5,3 +5,5 @@
 .check-row input { width:auto; }
 .subtitle-help details { margin-top:12px; }
 .subtitle-help summary { cursor:pointer; font-weight:600; }
+
+.thumbnail-maker{border-top:1px solid var(--line);margin-top:22px;padding-top:21px}.thumbnail-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:17px}.thumbnail-heading h3{font:600 15px 'Space Grotesk';margin:0 0 6px}.thumbnail-heading p{font-size:11px;color:var(--muted);line-height:1.6;margin:0}.thumbnail-maker>label{display:block;color:#aeb6c5;font-size:11px;font-weight:600;margin-bottom:8px}.thumbnail-maker textarea{resize:vertical;min-height:78px;margin-bottom:13px}.thumbnail-note{display:block;color:#7f899a;font-size:10px;line-height:1.6;margin-top:12px}.thumbnail-status{margin-top:13px;color:#c5c9d5;font-size:11px;line-height:1.6}.thumbnail-status.error{color:#ff9c9c}.thumbnail-preview{margin-top:15px;display:grid;gap:12px}.thumbnail-preview img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line)}.thumbnail-preview a{display:block;text-align:center;text-decoration:none}

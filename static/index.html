@@ -33,7 +33,7 @@
               <select id="resolution"><option value="native">Nativa</option><option value="1440">1440p</option><option value="1080" selected>1080p</option><option value="720">720p</option></select>
             </label>
             <label>Frame rate
-              <select id="fps"><option>24</option><option>30</option><option selected>60</option></select>
+              <select id="fps"><option>24</option><option>30</option><option selected>60</option><option>120</option></select>
             </label>
             <label class="check-label"><input type="checkbox" id="mic" checked><span>Registra microfono</span></label>
             <label class="check-label"><input type="checkbox" id="webcam"><span>Includi webcam</span></label>
@@ -110,6 +110,18 @@
           <button class="button button-primary full" id="editBtn" disabled>✦ Applica modifiche ed esporta MP4</button>
           <div class="progress-wrap" id="progressWrap" hidden><div class="progress-bar"><span></span></div><small id="progressText">Elaborazione in corso…</small></div>
           <div class="result" id="result" hidden></div>
+          <div class="thumbnail-maker">
+            <div class="thumbnail-heading"><span class="step">03</span><div><h3>Creatore Miniature AI</h3><p>AutoRec analizza alcuni fotogrammi del video, sceglie quello più adatto e crea una miniatura YouTube 16:9.</p></div></div>
+            <label for="thumbnailInstructions">Le tue dritte extra (facoltative)</label>
+            <textarea id="thumbnailInstructions" rows="3" maxlength="1200" placeholder="Esempio: stile gaming, evidenzia il momento più divertente, usa una frase breve e d'impatto..."></textarea>
+            <button class="button button-primary full" id="thumbnailBtn" disabled>✦ Analizza il video e crea la miniatura</button>
+            <div class="thumbnail-status" id="thumbnailStatus" hidden></div>
+            <div class="thumbnail-preview" id="thumbnailPreview" hidden>
+              <img id="thumbnailImage" alt="Anteprima della miniatura YouTube generata da AutoRec">
+              <a class="button button-outline" id="thumbnailDownload" download="AutoRec_miniatura_YouTube.jpg">Scarica miniatura JPG</a>
+            </div>
+            <small class="thumbnail-note">L'analisi AI richiede la configurazione di OPENAI_API_KEY sul server. La miniatura usa un fotogramma reale del tuo video.</small>
+          </div>
         </div>
       </section>
       <footer><span>AutoRec Web</span><span>Elaborazione video tramite FFmpeg</span></footer>
