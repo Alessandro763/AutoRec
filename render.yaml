@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: autorec-web
+    runtime: docker
+    plan: free
+    healthCheckPath: /
