@@ -1,13 +1,20 @@
 import os
 import re
+import json
+import base64
+import urllib.request
+import urllib.error
 import shutil
 import subprocess
 import tempfile
 import uuid
+import math
+from fractions import Fraction
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from PIL import Image, ImageDraw, ImageFont
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).parent.resolve()
@@ -31,11 +38,83 @@ def require_ffmpeg():
 
 
 def duration(path: Path) -> float:
-    r = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "csv=p=0", str(path)])
-    if r.returncode != 0:
-        raise RuntimeError("Impossibile leggere la durata del video.")
-    return float(r.stdout.strip())
+    def valid_number(value):
+        try:
+            number = float(str(value).strip())
+            if math.isfinite(number) and number > 0:
+                return number
+        except (ValueError, TypeError):
+            pass
+        return None
+
+    # Primo tentativo: durata del contenitore e dei flussi.
+    r = run([
+        "ffprobe", "-v", "error",
+        "-show_entries",
+        "format=duration:stream=codec_type,duration,duration_ts,time_base",
+        "-of", "json", str(path)
+    ])
+
+    if r.returncode == 0:
+        try:
+            data = json.loads(r.stdout)
+
+            value = valid_number(data.get("format", {}).get("duration"))
+            if value is not None:
+                return value
+
+            for stream in data.get("streams", []):
+                value = valid_number(stream.get("duration"))
+                if value is not None:
+                    return value
+
+                try:
+                    ticks = int(stream.get("duration_ts"))
+                    time_base = Fraction(stream.get("time_base"))
+                    value = valid_number(float(ticks * time_base))
+                    if value is not None:
+                        return value
+                except (ValueError, TypeError, ZeroDivisionError):
+                    pass
+        except (ValueError, TypeError):
+            pass
+
+    # Secondo tentativo: conta i fotogrammi e calcola la durata.
+    r = run([
+        "ffprobe", "-v", "error",
+        "-count_frames",
+        "-select_streams", "v:0",
+        "-show_entries",
+        "stream=nb_read_frames,avg_frame_rate,r_frame_rate",
+        "-of", "json", str(path)
+    ])
+
+    if r.returncode == 0:
+        try:
+            data = json.loads(r.stdout)
+
+            for stream in data.get("streams", []):
+                try:
+                    frames = int(stream.get("nb_read_frames"))
+                except (ValueError, TypeError):
+                    continue
+
+                for rate_name in ("avg_frame_rate", "r_frame_rate"):
+                    try:
+                        rate = Fraction(stream.get(rate_name, "0/0"))
+                        if frames > 0 and rate > 0:
+                            value = valid_number(float(frames / rate))
+                            if value is not None:
+                                return value
+                    except (ValueError, TypeError, ZeroDivisionError):
+                        pass
+        except (ValueError, TypeError):
+            pass
+
+    raise RuntimeError(
+        "Impossibile determinare la durata del video. "
+        "FFprobe non ha restituito una durata valida."
+    )
 
 
 def find_silences(path: Path, db: float, min_d: float, dur: float):
@@ -180,6 +259,114 @@ def ffmpeg_escape_path(path: Path) -> str:
     return value.replace(",", "\\,")
 
 
+def extract_video_frames(video_path: Path, job_id: str, count: int = 6):
+    """Estrae fotogrammi distribuiti lungo il video per l'analisi visiva."""
+    total = duration(video_path)
+    if total <= 0:
+        raise RuntimeError("La durata del video non è valida.")
+    frames = []
+    # Evita i primissimi/ultimissimi istanti, spesso poco rappresentativi.
+    for i in range(count):
+        timestamp = min(max(0.1, total * ((i + 1) / (count + 1))), max(0.1, total - 0.1))
+        frame = WORK / f"{job_id}_frame_{i}.jpg"
+        r = run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp:.2f}",
+                 "-i", str(video_path), "-frames:v", "1", "-vf", "scale=960:-2", "-q:v", "4", str(frame)])
+        if r.returncode == 0 and frame.exists() and frame.stat().st_size:
+            frames.append((timestamp, frame))
+    if not frames:
+        raise RuntimeError("Non è stato possibile estrarre fotogrammi dal video.")
+    return frames
+
+
+def analyze_frames_with_ai(frames, instructions: str):
+    """Chiede a un modello visivo di scegliere il frame e proporre un testo breve."""
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("Per l'analisi AI delle miniature manca OPENAI_API_KEY nelle variabili d'ambiente di Render.")
+    content = [{"type": "input_text", "text": (
+        "Analizza i fotogrammi di questo video YouTube. Scegli quello più chiaro e interessante "
+        "per una miniatura, senza inventare elementi che non si vedono. Le indicazioni dell'autore sono: "
+        + (instructions.strip() or "nessuna indicazione aggiuntiva") + "\n"
+        "Rispondi SOLO con JSON valido con queste chiavi: frame (numero da 1 a " + str(len(frames)) + "), "
+        "headline (massimo 5 parole in italiano, oppure stringa vuota se non serve), "
+        "reason (motivazione breve in italiano). Non affermare dettagli non visibili."
+    )}]
+    for _timestamp, frame_path in frames:
+        encoded = base64.b64encode(frame_path.read_bytes()).decode("ascii")
+        content.append({"type": "input_image", "image_url": f"data:image/jpeg;base64,{encoded}"})
+    payload = json.dumps({"model": "gpt-4.1-mini", "input": [{"role": "user", "content": content}],
+                          "max_output_tokens": 220}).encode("utf-8")
+    req = urllib.request.Request("https://api.openai.com/v1/responses", data=payload, headers={
+        "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="ignore")[:500]
+        raise RuntimeError(f"Servizio AI non disponibile ({exc.code}): {detail}")
+    except Exception as exc:
+        raise RuntimeError(f"Errore di collegamento al servizio AI: {exc}")
+    text_parts = []
+    for item in result.get("output", []):
+        for part in item.get("content", []):
+            if part.get("type") == "output_text":
+                text_parts.append(part.get("text", ""))
+    raw = "\n".join(text_parts).strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
+    try:
+        data = json.loads(raw)
+        idx = int(data.get("frame", 1)) - 1
+        idx = max(0, min(idx, len(frames) - 1))
+        headline = re.sub(r"[^\w\sÀ-ÿ!?'-]", "", str(data.get("headline", "")), flags=re.UNICODE).strip()[:48]
+        reason = str(data.get("reason", ""))[:220]
+        return idx, headline, reason
+    except Exception:
+        raise RuntimeError("Il servizio AI ha restituito una risposta non leggibile. Riprova.")
+
+
+def render_thumbnail(frame_path: Path, output_path: Path, headline: str):
+    """Crea una miniatura 1280x720 dal fotogramma reale, con grafica e testo."""
+    image = Image.open(frame_path).convert("RGB")
+    target_ratio = 16 / 9
+    w, h = image.size
+    if w / h > target_ratio:
+        new_w = int(h * target_ratio)
+        left = (w - new_w) // 2
+        image = image.crop((left, 0, left + new_w, h))
+    else:
+        new_h = int(w / target_ratio)
+        top = max(0, (h - new_h) // 2)
+        image = image.crop((0, top, w, top + new_h))
+    image = image.resize((1280, 720), Image.Resampling.LANCZOS).convert("RGBA")
+    # Gradiente scuro inferiore per rendere leggibile il testo.
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    pixels = overlay.load()
+    for y in range(330, 720):
+        alpha = int(205 * ((y - 330) / 390))
+        for x in range(1280):
+            pixels[x, y] = (5, 7, 15, alpha)
+    image = Image.alpha_composite(image, overlay)
+    draw = ImageDraw.Draw(image)
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    try:
+        font = ImageFont.truetype(font_path, 76)
+    except OSError:
+        font = ImageFont.load_default()
+    text = headline.upper().strip()
+    if text:
+        # Riduce il font per mantenere la frase dentro i margini.
+        while font.size > 34 and draw.textbbox((0, 0), text, font=font, stroke_width=2)[2] > 1160:
+            font = ImageFont.truetype(font_path, font.size - 4)
+        bbox = draw.textbbox((0, 0), text, font=font, stroke_width=3)
+        tw = bbox[2] - bbox[0]
+        x = max(60, (1280 - tw) // 2)
+        y = 545
+        draw.text((x, y), text, font=font, fill=(255, 255, 255, 255),
+                  stroke_width=4, stroke_fill=(0, 0, 0, 220))
+        draw.rounded_rectangle((60, 520, min(76 + tw, 1220), 528), radius=4, fill=(139, 124, 255, 255))
+    image.convert("RGB").save(output_path, "JPEG", quality=94, optimize=True)
+
+
 def apply_look_and_subtitles(src: Path, dst: Path, effect: str, srt_path: Path | None):
     looks = {
         "none": "",
@@ -273,6 +460,34 @@ async def api_edit(
         for path in (source, stage, srt, WORK / f"{job_id}_limited.mp4"):
             if path.exists():
                 path.unlink()
+
+
+@app.post("/api/thumbnail")
+async def api_thumbnail(video: UploadFile = File(...), instructions: str = Form("")):
+    require_ffmpeg()
+    if len(instructions) > 1200:
+        raise HTTPException(400, "Le indicazioni extra sono troppo lunghe (massimo 1200 caratteri).")
+    job_id = uuid.uuid4().hex
+    source = WORK / f"{job_id}_thumbnail_source"
+    output = WORK / f"{job_id}_thumbnail.jpg"
+    frames = []
+    try:
+        with source.open("wb") as out:
+            while chunk := await video.read(1024 * 1024):
+                out.write(chunk)
+        if source.stat().st_size == 0:
+            raise HTTPException(400, "Il file video è vuoto.")
+        try:
+            frames = extract_video_frames(source, job_id)
+            selected, headline, _reason = analyze_frames_with_ai(frames, instructions)
+            render_thumbnail(frames[selected][1], output, headline)
+        except RuntimeError as exc:
+            raise HTTPException(422, str(exc))
+        return FileResponse(output, media_type="image/jpeg", filename="AutoRec_miniatura_YouTube.jpg")
+    finally:
+        for _timestamp, frame_path in frames:
+            if frame_path.exists(): frame_path.unlink()
+        if source.exists(): source.unlink()
 
 
 if __name__ == "__main__":
