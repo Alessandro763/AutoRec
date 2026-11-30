@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: autorec-web
+    name: cinema-ai-studio
     runtime: docker
     plan: free
-    healthCheckPath: /
+    healthCheckPath: /api/health

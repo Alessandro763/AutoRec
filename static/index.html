@@ -3,130 +3,107 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AutoRec — Studio Video</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#090b14">
+  <title>Cinema AI Studio</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <a class="brand" href="#"><span class="brand-icon">◉</span><span>Auto<span class="accent">Rec</span></span></a>
-      <span class="top-pill"><i></i> STUDIO VIDEO</span>
-    </header>
-    <main>
-      <section class="hero">
-        <div class="eyebrow">REGISTRA. OTTIMIZZA. CREA.</div>
-        <h1>Il tuo schermo.<br><span>La tua creatività.</span></h1>
-        <p>Registra schermo e webcam, poi perfeziona il video con tagli automatici, sottotitoli ed effetti.</p>
-      </section>
-      <section class="workspace">
-        <div class="section-head">
-          <div><span class="step">01</span><h2>Registrazione</h2></div>
-          <span class="muted">Cattura schermo, voce e webcam</span>
-        </div>
-        <div class="record-panel">
-          <div class="record-visual"><div class="record-ring"><span>◉</span></div><div><strong id="recordTitle">Pronto a registrare?</strong><small id="recordHint">Scegli cosa condividere dal browser</small></div></div>
-          <div class="settings-grid">
-            <label>Risoluzione
-              <select id="resolution"><option value="native">Nativa</option><option value="1440">1440p</option><option value="1080" selected>1080p</option><option value="720">720p</option></select>
-            </label>
-            <label>Frame rate
-              <select id="fps"><option>24</option><option>30</option><option selected>60</option><option>120</option></select>
-            </label>
-            <label class="check-label"><input type="checkbox" id="mic" checked><span>Registra microfono</span></label>
-            <label class="check-label"><input type="checkbox" id="webcam"><span>Includi webcam</span></label>
-            <label>Forma webcam
-              <select id="camShape"><option value="round">Rettangolare</option><option value="circle">Circolare</option></select>
-            </label>
-            <label>Posizione webcam
-              <select id="camPosition"><option value="br">In basso a destra</option><option value="bl">In basso a sinistra</option><option value="tr">In alto a destra</option><option value="tl">In alto a sinistra</option></select>
-            </label>
-          </div>
-          <div class="cam-size-row">
-            <label for="camSize">Dimensione webcam</label>
-            <input id="camSize" type="range" min="16" max="32" value="23">
-            <span id="camSizeValue">23%</span>
-          </div>
-          <div class="record-actions">
-            <button class="button button-primary" id="recordBtn"><span class="button-dot"></span> Avvia registrazione</button>
-            <span class="timer" id="timer">00:00</span>
-          </div>
-          <p class="hint">Il browser chiederà di selezionare schermo o finestra. Per la webcam, autorizza l'accesso quando richiesto. Usa Chrome o Edge aggiornato.</p>
-          <video id="screenVideo" muted playsinline hidden></video>
-          <video id="cameraVideo" muted playsinline hidden></video>
-          <canvas id="recordCanvas" hidden></canvas>
-        </div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">C</div><div><strong>CINEMA AI</strong><small>STUDIO</small></div></div>
+      <div class="side-label">WORKSPACE</div>
+      <button class="nav active" data-view="home">⌂ <span>Dashboard</span></button>
+      <button class="nav" data-view="text">✦ <span>Testo → Video</span></button>
+      <button class="nav" data-view="image">▧ <span>Foto → Video</span></button>
+      <button class="nav" data-view="editor">◫ <span>AI Editor</span></button>
+      <button class="nav" data-view="green">◉ <span>Green screen</span></button>
+      <div class="side-bottom"><span class="status-dot"></span><span id="serverStatus">Connessione al server…</span></div>
+    </aside>
 
-        <div class="section-head second-head">
-          <div><span class="step">02</span><h2>Editing</h2></div>
-          <span class="muted">Rifinisci il tuo video</span>
+    <main class="main">
+      <header class="topbar"><div class="mobile-brand">CINEMA AI STUDIO</div><span class="pill">EARLY ACCESS · 0.1</span></header>
+
+      <section class="view active" id="view-home">
+        <div class="hero">
+          <div class="eyebrow">IL TUO LABORATORIO CREATIVO</div>
+          <h1>Le tue idee.<br><span>Un mondo di storie.</span></h1>
+          <p>Crea progetti video, prepara le scene e sperimenta gli strumenti creativi in un unico spazio.</p>
+          <button class="primary" id="newProjectBtn">＋ Nuovo progetto</button>
         </div>
-        <div class="edit-panel">
-          <div class="upload-zone" id="dropZone">
-            <input type="file" id="videoFile" accept="video/*" hidden>
-            <div class="upload-icon">↑</div>
-            <div><strong id="fileName">Trascina qui il tuo video</strong><small id="fileInfo">oppure scegli un file dal dispositivo</small></div>
-            <button class="button button-outline" id="chooseBtn">Scegli video</button>
-          </div>
-          <div class="edit-settings">
-            <label class="wide">Taglio automatico
-              <select id="mode"><option value="cut">Taglia i tempi morti</option><option value="speed">Velocizza i tempi morti</option><option value="none">Non modificare i silenzi</option></select>
-            </label>
-            <label>Soglia silenzio <output id="thresholdValue">-30 dB</output>
-              <input type="range" id="threshold" min="-50" max="-15" value="-30">
-            </label>
-            <label>Pausa minima <output id="pauseValue">0,8 sec</output>
-              <input type="range" id="pause" min="0.3" max="3" step="0.1" value="0.8">
-            </label>
-            <label class="wide" id="speedWrap">Velocità tempi morti
-              <select id="speed"><option value="4">4×</option><option value="8" selected>8×</option><option value="16">16×</option></select>
-            </label>
-            <label class="wide">Effetto video
-              <select id="effect">
-                <option value="none">Nessun effetto</option>
-                <option value="vivid">Colori vivaci</option>
-                <option value="bw">Bianco e nero</option>
-                <option value="vintage">Vintage</option>
-                <option value="cinema">Contrasto cinema</option>
-                <option value="sharp">Nitidezza</option>
-              </select>
-            </label>
-          </div>
-          <div class="subtitle-help">
-            <strong>Sottotitoli automatici</strong>
-            <p>Attiva l'opzione e AutoRec riconoscerà il parlato e creerà i sottotitoli sincronizzati per tutto il video. La lingua viene rilevata automaticamente.</p>
-            <label class="check-row"><input type="checkbox" id="autoSubtitles"> Genera automaticamente i sottotitoli dal parlato</label>
-            <details><summary>Inserisci sottotitoli manualmente (facoltativo)</summary>
-              <textarea id="subtitles" rows="3" placeholder="Scrivi qui eventuali sottotitoli manuali, uno per riga."></textarea>
-              <small>Se attivi i sottotitoli automatici, questa casella viene ignorata.</small>
-            </details>
-          </div>
-          <label class="wide">Durata massima del video finale
-            <select id="maxDuration"><option value="0">Nessun limite</option><option value="60">1 minuto</option><option value="180">3 minuti</option><option value="300">5 minuti</option><option value="600">10 minuti</option><option value="900">15 minuti</option><option value="1200">20 minuti</option><option value="1800">30 minuti</option></select>
-            <small>Se il montaggio supera il limite scelto, AutoRec accorcia la parte finale.</small>
-          </label>
-          <button class="button button-primary full" id="editBtn" disabled>✦ Applica modifiche ed esporta MP4</button>
-          <div class="progress-wrap" id="progressWrap" hidden><div class="progress-bar"><span></span></div><small id="progressText">Elaborazione in corso…</small></div>
-          <div class="result" id="result" hidden></div>
-          <div class="thumbnail-maker">
-            <div class="thumbnail-heading"><span class="step">03</span><div><h3>Creatore Miniature AI</h3><p>AutoRec analizza alcuni fotogrammi del video, sceglie quello più adatto e crea una miniatura YouTube 16:9.</p></div></div>
-            <label for="thumbnailInstructions">Le tue dritte extra (facoltative)</label>
-            <textarea id="thumbnailInstructions" rows="3" maxlength="1200" placeholder="Esempio: stile gaming, evidenzia il momento più divertente, usa una frase breve e d'impatto..."></textarea>
-            <button class="button button-primary full" id="thumbnailBtn" disabled>✦ Analizza il video e crea la miniatura</button>
-            <div class="thumbnail-status" id="thumbnailStatus" hidden></div>
-            <div class="thumbnail-preview" id="thumbnailPreview" hidden>
-              <img id="thumbnailImage" alt="Anteprima della miniatura YouTube generata da AutoRec">
-              <a class="button button-outline" id="thumbnailDownload" download="AutoRec_miniatura_YouTube.jpg">Scarica miniatura JPG</a>
-            </div>
-            <small class="thumbnail-note">L'analisi AI richiede la configurazione di OPENAI_API_KEY sul server. La miniatura usa un fotogramma reale del tuo video.</small>
-          </div>
+        <div class="section-head"><div><div class="eyebrow">IL WORKSPACE</div><h2>Studio creativo</h2></div></div>
+        <div class="feature-grid">
+          <button class="feature-card" data-go="text"><div class="feature-icon purple">✦</div><h3>Testo → Video</h3><p>Prepara una scena partendo dalla tua descrizione.</p><span>Apri modulo ↗</span></button>
+          <button class="feature-card" data-go="image"><div class="feature-icon blue">▧</div><h3>Foto → Video</h3><p>Carica un'immagine e prepara un'animazione.</p><span>Apri modulo ↗</span></button>
+          <button class="feature-card" data-go="editor"><div class="feature-icon pink">◫</div><h3>AI Editor</h3><p>Organizza il flusso di lavoro di montaggio.</p><span>Apri modulo ↗</span></button>
+          <button class="feature-card" data-go="green"><div class="feature-icon green">◉</div><h3>Green screen</h3><p>Rimuovi il verde da un'immagine direttamente nel browser.</p><span>Apri modulo ↗</span></button>
+        </div>
+        <div class="section-head project-head"><div><div class="eyebrow">I TUOI LAVORI</div><h2>Progetti recenti</h2></div></div>
+        <div id="projectsList" class="projects-list"><div class="empty">Ancora nessun progetto. Creane uno per iniziare.</div></div>
+      </section>
+
+      <section class="view" id="view-text">
+        <div class="page-heading"><div class="eyebrow">GENERAZIONE CREATIVA</div><h1>Testo <span>→ Video</span></h1><p>Descrivi la scena che immagini. Il modulo AI video sarà collegato nella prossima fase.</p></div>
+        <div class="panel">
+          <label for="textPrompt">Descrivi la scena</label>
+          <textarea id="textPrompt" rows="5" placeholder="Un'antica città sul mare all'alba, ripresa cinematografica con un lento movimento della camera..."></textarea>
+          <div class="form-row"><div><label for="textRatio">Formato</label><select id="textRatio"><option>16:9</option><option>9:16</option><option>1:1</option></select></div><div><label for="textDuration">Durata desiderata</label><select id="textDuration"><option>5 secondi</option><option>10 secondi</option><option>15 secondi</option></select></div></div>
+          <button class="primary" id="textGenerate">Prepara richiesta</button>
+          <p class="notice" id="textNotice">Generazione video non ancora attiva: serve collegare un modello video e una GPU. Il pulsante non simula una generazione.</p>
         </div>
       </section>
-      <footer><span>AutoRec Web</span><span>Elaborazione video tramite FFmpeg</span></footer>
+
+      <section class="view" id="view-image">
+        <div class="page-heading"><div class="eyebrow">ANIMAZIONE</div><h1>Foto <span>→ Video</span></h1><p>Carica una foto e scrivi il movimento che vorresti ottenere.</p></div>
+        <div class="panel">
+          <label class="upload-zone" for="imageFile"><span class="upload-symbol">＋</span><strong>Scegli una fotografia</strong><small>JPG, PNG o WEBP · massimo 500 MB</small></label>
+          <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" hidden>
+          <div id="imageFileInfo" class="file-info"></div>
+          <label for="imagePrompt">Movimento desiderato</label>
+          <textarea id="imagePrompt" rows="4" placeholder="La camera si avvicina lentamente, i capelli si muovono con il vento..."></textarea>
+          <button class="primary" id="imagePrepare">Carica e prepara</button>
+          <p class="notice" id="imageNotice">L'animazione AI richiede un modello video e una GPU: non è ancora collegata.</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-editor">
+        <div class="page-heading"><div class="eyebrow">POST-PRODUZIONE</div><h1>AI <span>Editor</span></h1><p>Prepara istruzioni di montaggio in linguaggio naturale.</p></div>
+        <div class="panel">
+          <label for="editPrompt">Cosa vuoi fare al tuo video?</label>
+          <textarea id="editPrompt" rows="4" placeholder="Taglia le pause, crea un ritmo più dinamico e aggiungi sottotitoli..."></textarea>
+          <div class="editor-tools"><span>✦ Montaggio assistito</span><span>◫ Timeline</span><span>♫ Audio</span><span>CC Sottotitoli</span></div>
+          <button class="primary" id="editorPrepare">Prepara istruzioni</button>
+          <p class="notice">L'editor AI completo sarà attivato collegando un modello linguistico e un motore di editing. Per ora non applica modifiche al video.</p>
+          <div id="editorResult" class="result-box" hidden></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-green">
+        <div class="page-heading"><div class="eyebrow">COMPOSITING</div><h1>Green <span>Screen</span></h1><p>Prova il chroma key su un'immagine direttamente nel browser.</p></div>
+        <div class="panel">
+          <label class="upload-zone" for="greenFile"><span class="upload-symbol">＋</span><strong>Carica un'immagine con sfondo verde</strong><small>JPG, PNG o WEBP</small></label>
+          <input type="file" id="greenFile" accept="image/png,image/jpeg,image/webp" hidden>
+          <div class="green-controls">
+            <div><label for="tolerance">Tolleranza colore</label><input id="tolerance" type="range" min="10" max="180" value="75"></div>
+            <div><label for="softness">Morbidezza bordi</label><input id="softness" type="range" min="0" max="100" value="25"></div>
+            <div><label for="backgroundColor">Sfondo sostitutivo</label><input id="backgroundColor" type="color" value="#172554"></div>
+          </div>
+          <div class="canvas-wrap"><canvas id="greenCanvas"></canvas><div id="greenPlaceholder">L'anteprima apparirà qui</div></div>
+          <div class="button-row"><button class="secondary" id="greenApply">Applica chroma key</button><button class="primary" id="greenDownload" disabled>Scarica PNG</button></div>
+          <p class="notice">Questo è un chroma key base basato sul colore. La rimozione AI di sfondi complessi sarà un modulo separato.</p>
+        </div>
+      </section>
     </main>
   </div>
+
+  <dialog id="projectDialog">
+    <form method="dialog" id="projectForm">
+      <div class="dialog-head"><h2>Nuovo progetto</h2><button class="close" value="cancel" aria-label="Chiudi">×</button></div>
+      <label for="projectName">Nome progetto</label><input id="projectName" maxlength="100" placeholder="Il mio cortometraggio" required>
+      <label for="projectDescription">Descrizione (facoltativa)</label><textarea id="projectDescription" rows="3" placeholder="Di cosa parlerà il progetto?"></textarea>
+      <button class="primary" id="saveProject" value="default">Crea progetto</button>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,28 +1,50 @@
-# AutoRec Web — versione pronta per Render
+# Cinema AI Studio — starter 0.1
 
-Questa cartella contiene l'app web AutoRec, con backend FastAPI e FFmpeg installato nel container Docker.
+Base web app con:
+- Dashboard responsive.
+- Creazione e salvataggio locale dei progetti (JSON).
+- Upload di immagini e video.
+- Green screen base nel browser tramite chroma key su immagini.
+- Stato esplicito delle funzioni AI non ancora collegate.
 
-## Pubblicazione gratuita su Render (senza dominio)
+## Avvio su Windows
 
-Render assegna automaticamente un indirizzo `https://nome-servizio.onrender.com`.
+1. Installa Python 3.11 o superiore.
+2. Apri il terminale nella cartella del progetto.
+3. Esegui:
 
-1. Crea un account su GitHub e accedi.
-2. Crea un nuovo repository, ad esempio `autorec-web`.
-3. Carica nel repository **tutti i file e le cartelle** contenuti in questo ZIP, mantenendo la struttura (`app.py`, `Dockerfile`, `requirements.txt`, `static/`, ecc.).
-4. Crea un account su Render e scegli **New → Web Service**.
-5. Collega GitHub e seleziona il repository `autorec-web`.
-6. Seleziona il piano **Free** e avvia il deploy. Render userà il `Dockerfile`.
-7. Quando il deploy termina, apri l'indirizzo `onrender.com` mostrato nella pagina del servizio.
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app:app --reload
+```
 
-Non serve acquistare un dominio né inserire dati di pagamento per scegliere il piano gratuito, ma verifica sempre le condizioni mostrate dalla piattaforma.
+4. Apri http://127.0.0.1:8000
 
-## Limiti importanti del piano gratuito
+Se PowerShell blocca l'attivazione, puoi eseguire direttamente:
+` .\.venv\Scripts\python.exe -m pip install -r requirements.txt `
+e poi:
+` .\.venv\Scripts\python.exe -m uvicorn app:app --reload `
 
-- Il servizio va in pausa dopo 15 minuti senza richieste e può impiegare circa un minuto a riattivarsi.
-- I file salvati sul disco del servizio sono temporanei: non usare il server come archivio di video.
-- Le risorse gratuite sono limitate: video lunghi o grandi potrebbero richiedere troppo tempo o memoria.
-- Per un utilizzo pubblico stabile e per conservare i video servono risorse e storage adeguati.
+## Deploy Render
 
-## Privacy e sicurezza
+Il repository contiene `Dockerfile` e `render.yaml`. Per pubblicare:
+- carica la cartella su un repository GitHub;
+- crea un nuovo servizio su Render collegando il repository;
+- Render rileverà il Dockerfile.
 
-I video caricati vengono elaborati dal server. Evita di caricare registrazioni con informazioni private o di altre persone senza autorizzazione. Il sito, in questa versione dimostrativa, non ha account utente né autenticazione.
+Il piano gratuito è adatto alla demo e alle funzioni leggere, non alla generazione video AI pesante.
+
+## Stato AI
+
+Text-to-video, image-to-video e AI editor sono intenzionalmente segnalati come non configurati: non vengono simulati. Per attivarli occorre scegliere un modello con licenza compatibile, predisporre una GPU adeguata e implementare il relativo worker. La GPU non è inclusa nel piano web gratuito standard di Render.
+
+## API
+
+- `GET /api/health`
+- `GET /api/capabilities`
+- `GET /api/projects`
+- `POST /api/projects`
+- `POST /api/upload`
+- `GET /docs`
